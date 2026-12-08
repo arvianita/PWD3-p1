@@ -1,0 +1,279 @@
+<?php
+header('Content-Type: application/json; charset=utf-8');
+
+try {
+  $db = new PDO('mysql:host=localhost;dbname=perpustakaan;charset=utf8mb4', 'root', '', [
+    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC
+  ]);
+} catch (Exception $e) {
+  http_response_code(500);
+  echo json_encode(['error' => 'Koneksi database gagal. Pastikan MySQL menyala dan database sudah diimpor.']);
+  exit;
+}
+
+$method = $_SERVER['REQUEST_METHOD'];
+$in = json_decode(file_get_contents('php://input'), true) ?: [];
+
+try {
+  switch ($method) {
+    case 'GET': // READ
+      echo json_encode($db->query('SELECT * FROM buku ORDER BY id')->fetchAll());
+      break;
+
+    case 'POST': // CREATE
+      $st = $db->prepare('INSERT INTO buku (judul, penulis, edisi, stok) VALUES (?,?,?,?)');
+      $st->execute([trim($in['judul']), trim($in['penulis']), trim($in['edisi']), max(0, (int)$in['stok'])]);
+      echo json_encode(['ok' => true, 'id' => $db->lastInsertId()]);
+      break;
+
+    case 'PUT': // UPDATE (edisi & stok)
+      $st = $db->prepare('UPDATE buku SET edisi = ?, stok = ? WHERE id = ?');
+      $st->execute([trim($in['edisi']), max(0, (int)$in['stok']), (int)$in['id']]);
+      echo json_encode(['ok' => true]);
+      break;
+
+    case 'DELETE': // DELETE
+      $st = $db->prepare('DELETE FROM buku WHERE id = ?');
+      $st->execute([(int)($_GET['id'] ?? 0)]);
+      echo json_encode(['ok' => true]);
+      break;
+
+    default:
+      http_response_code(405);
+      echo json_encode(['error' => 'Metode tidak didukung']);
+  }
+} catch (Exception $e) {
+  http_response_code(500);
+  echo json_encode(['error' => 'Terjadi kesalahan pada server']);
+
+}
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Perpustakaan – Kelola Buku</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Perpustakaan Via</h1>
+  <p>Tambah, lihat, perbarui, dan hapus data buku.</p>
+</header>
+
+<main>
+  <!-- CREATE -->
+  <section class="panel" aria-labelledby="t-tambah">
+    <h2 id="t-tambah">Tambah buku baru</h2>
+    <form id="form-tambah">
+      <label>Judul<input name="judul" required maxlength="120"></label>
+      <label>Penulis<input name="penulis" required maxlength="80"></label>
+      <label>Edisi<input name="edisi" required maxlength="40" placeholder="Contoh: Cetakan ke-2"></label>
+      <label>Jumlah stok<input name="stok" type="number" min="0" value="1" required></label>
+      <button class="primary" type="submit">Tambah buku</button>
+    </form>
+    <p class="msg" id="msg" role="status"></p>
+  </section>
+
+  <!-- READ -->
+  <section class="panel" aria-labelledby="t-daftar">
+    <div class="toolbar">
+      <h2 id="t-daftar" style="margin:0">Daftar buku (<span id="jumlah">0</span>)</h2>
+      <input id="cari" type="search" placeholder="Cari judul atau penulis" aria-label="Cari buku">
+    </div>
+    <div class="wrap">
+      <table>
+        <thead><tr><th>Judul</th><th>Penulis</th><th>Edisi</th><th>Stok</th><th>Aksi</th></tr></thead>
+        <tbody id="isi"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<!-- UPDATE (edisi & stok) -->
+<dialog id="dlg-edit">
+  <form method="dialog" id="form-edit" style="display:grid;grid-template-columns:1fr">
+    <h2>Perbarui buku</h2>
+    <p id="edit-judul" style="margin:0 0 .75rem;color:var(--muted)"></p>
+    <label>Edisi<input id="edit-edisi" required maxlength="40"></label>
+    <label style="margin-top:.8rem">Jumlah stok<input id="edit-stok" type="number" min="0" required></label>
+    <div class="dlg-actions">
+      <button type="button" id="batal-edit">Batal</button>
+      <button type="submit" class="primary">Simpan perubahan</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- DELETE -->
+<dialog id="dlg-hapus">
+  <h2>Hapus buku?</h2>
+  <p id="hapus-judul" style="margin:0;color:var(--muted)"></p>
+  <div class="dlg-actions">
+    <button type="button" id="batal-hapus">Batal</button>
+    <button type="button" id="ya-hapus" class="danger">Hapus buku</button>
+  </div>
+</dialog>
+
+<script src="script.js"></script>
+</body>
+</html>
+
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#eef2ee, #141c19);
+  --surface: light-dark(#fff, #1c2723);
+  --ink: light-dark(#1d2b26, #e6efeb);
+  --muted: light-dark(#5f716a, #9bb0a8);
+  --line: light-dark(#cdd8d2, #2f3f39);
+  --accent: light-dark(#1f6f5c, #4fb89c);
+  --danger: light-dark(#b3382c, #ef7b6e);
+  --low: light-dark(#c07a12, #e3a549);
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 1rem/1.5 Georgia, serif; background: var(--bg); color: var(--ink); }
+header, main { max-width: 960px; margin: 0 auto; padding-inline: 1.25rem; }
+header { padding-block: 2.5rem 1.5rem; }
+main { padding-bottom: 3rem; display: grid; gap: 1.5rem; }
+h1 { font-size: 2.2rem; margin: 0 0 .25rem; letter-spacing: -.02em; }
+h2 { font-size: 1.15rem; margin: 0 0 1rem; }
+header p, .msg, th, label { color: var(--muted); }
+header p { margin: 0; }
+.panel, dialog { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.panel { padding: 1.25rem; }
+form { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .9rem; align-items: end; }
+label { display: grid; gap: .3rem; font-size: .9rem; }
+input, button { font: inherit; border-radius: 6px; padding: .55rem .65rem; border: 1px solid var(--line); color: var(--ink); }
+input { background: var(--bg); width: 100%; }
+button { cursor: pointer; background: var(--surface); padding-inline: .9rem; }
+button.primary { background: var(--accent); color: light-dark(#fff, #0d1a15); border-color: var(--accent); font-weight: bold; }
+button.danger, .badge.out { color: var(--danger); border-color: var(--danger); }
+:is(input, button):focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.toolbar, .stock, .actions, .dlg-actions { display: flex; align-items: center; gap: .4rem; }
+.toolbar { justify-content: space-between; flex-wrap: wrap; gap: 1rem; margin-bottom: 1rem; }
+.toolbar input { max-width: 260px; }
+.wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; min-width: 640px; }
+th, td { text-align: left; padding: .65rem .6rem; border-bottom: 1px solid var(--line); }
+th { font-size: .85rem; font-weight: normal; }
+td.num { font-variant-numeric: tabular-nums; }
+.stock button { padding: .15rem .55rem; }
+.badge { font-size: .8rem; padding: .1rem .5rem; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+.badge.low { color: var(--low); border-color: var(--low); }
+.empty { text-align: center; color: var(--muted); padding-block: 2rem; }
+.msg { margin: .75rem 0 0; font-size: .9rem; min-height: 1.2em; }
+dialog { color: var(--ink); max-width: 420px; width: calc(100% - 2rem); }
+dialog::backdrop { background: #0007; }
+.dlg-actions { justify-content: flex-end; margin-top: 1rem; }
+
+
+const KEY = 'perpustakaan-buku';
+const contoh = [
+  {id:1,judul:'Laskar Pelangi',penulis:'Andrea Hirata',edisi:'Cetakan ke-1',stok:4},
+  {id:2,judul:'Bumi Manusia',penulis:'Pramoedya Ananta Toer',edisi:'Edisi revisi',stok:2},
+  {id:3,judul:'Filosofi Teras',penulis:'Henry Manampiring',edisi:'Cetakan ke-3',stok:0}
+];
+let buku = muat();
+let idEdit = null, idHapus = null;
+
+function muat(){
+  try{ const d = JSON.parse(localStorage.getItem(KEY)); if(Array.isArray(d)) return d; }catch(e){}
+  return contoh.slice();
+}
+function simpan(){ try{ localStorage.setItem(KEY, JSON.stringify(buku)); }catch(e){} }
+function esc(s){ const d=document.createElement('div'); d.textContent=s; return d.innerHTML; }
+function pesan(t){ document.getElementById('msg').textContent = t; }
+
+/* READ */
+function tampil(){
+  const q = document.getElementById('cari').value.trim().toLowerCase();
+  const data = buku.filter(b => (b.judul+' '+b.penulis).toLowerCase().includes(q));
+  document.getElementById('jumlah').textContent = buku.length;
+  const tb = document.getElementById('isi');
+  if(!data.length){
+    tb.innerHTML = '<tr><td colspan="5" class="empty">'+(buku.length?'Tidak ada buku yang cocok dengan pencarian.':'Belum ada buku. Tambahkan buku pertama di atas.')+'</td></tr>';
+    return;
+  }
+  tb.innerHTML = data.map(b => {
+    const st = b.stok===0 ? '<span class="badge out">Habis</span>' : b.stok<=2 ? '<span class="badge low">Menipis</span>' : '';
+    return `<tr>
+      <td>${esc(b.judul)}</td><td>${esc(b.penulis)}</td><td>${esc(b.edisi)}</td>
+      <td class="num"><span class="stock">
+        <button aria-label="Kurangi stok ${esc(b.judul)}" data-aksi="kurang" data-id="${b.id}">−</button>
+        ${b.stok}
+        <button aria-label="Tambah stok ${esc(b.judul)}" data-aksi="tambah" data-id="${b.id}">+</button>
+        ${st}</span></td>
+      <td><div class="actions">
+        <button data-aksi="edit" data-id="${b.id}">Ubah</button>
+        <button class="danger" data-aksi="hapus" data-id="${b.id}">Hapus</button>
+      </div></td></tr>`;
+  }).join('');
+}
+
+/* CREATE */
+document.getElementById('form-tambah').addEventListener('submit', e=>{
+  e.preventDefault();
+  const f = e.target;
+  const id = buku.reduce((m,b)=>Math.max(m,b.id),0)+1;
+  buku.push({id, judul:f.judul.value.trim(), penulis:f.penulis.value.trim(), edisi:f.edisi.value.trim(), stok:Math.max(0,parseInt(f.stok.value)||0)});
+  simpan(); tampil(); pesan('Buku "'+f.judul.value.trim()+'" ditambahkan.'); f.reset(); f.stok.value=1;
+});
+
+/* UPDATE + DELETE (aksi di tabel) */
+document.getElementById('isi').addEventListener('click', e=>{
+  const btn = e.target.closest('button[data-aksi]'); if(!btn) return;
+  const id = +btn.dataset.id, b = buku.find(x=>x.id===id); if(!b) return;
+  const aksi = btn.dataset.aksi;
+  if(aksi==='tambah'){ b.stok++; simpan(); tampil(); }
+  else if(aksi==='kurang'){ if(b.stok>0){ b.stok--; simpan(); tampil(); } }
+  else if(aksi==='edit'){
+    idEdit = id;
+    document.getElementById('edit-judul').textContent = b.judul;
+    document.getElementById('edit-edisi').value = b.edisi;
+    document.getElementById('edit-stok').value = b.stok;
+    document.getElementById('dlg-edit').showModal();
+  } else if(aksi==='hapus'){
+    idHapus = id;
+    document.getElementById('hapus-judul').textContent = b.judul;
+    document.getElementById('dlg-hapus').showModal();
+  }
+});
+
+document.getElementById('form-edit').addEventListener('submit', ()=>{
+  const b = buku.find(x=>x.id===idEdit); if(!b) return;
+  b.edisi = document.getElementById('edit-edisi').value.trim();
+  b.stok = Math.max(0, parseInt(document.getElementById('edit-stok').value)||0);
+  simpan(); tampil(); pesan('Data "'+b.judul+'" diperbarui.');
+});
+document.getElementById('batal-edit').onclick = ()=>document.getElementById('dlg-edit').close();
+
+/* DELETE */
+document.getElementById('ya-hapus').onclick = ()=>{
+  const b = buku.find(x=>x.id===idHapus);
+  buku = buku.filter(x=>x.id!==idHapus);
+  simpan(); tampil(); pesan(b?'Buku "'+b.judul+'" dihapus.':'');
+  document.getElementById('dlg-hapus').close();
+};
+document.getElementById('batal-hapus').onclick = ()=>document.getElementById('dlg-hapus').close();
+
+document.getElementById('cari').addEventListener('input', tampil);
+tampil();
+
+
+
+CREATE DATABASE IF NOT EXISTS perpustakaan CHARACTER SET utf8mb4;
+USE perpustakaan;
+
+CREATE TABLE IF NOT EXISTS buku (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  judul VARCHAR(120) NOT NULL,
+  penulis VARCHAR(80) NOT NULL,
+  edisi VARCHAR(40) NOT NULL,
+  stok INT NOT NULL DEFAULT 0
+);
+
+INSERT INTO buku (judul, penulis, edisi, stok) VALUES
+('Laskar Pelangi', 'Andrea Hirata', 'Cetakan ke-1', 4),
+('Bumi Manusia', 'Pramoedya Ananta Toer', 'Edisi revisi', 2),
+('Filosofi Teras', 'Henry Manampiring', 'Cetakan ke-3', 0);
